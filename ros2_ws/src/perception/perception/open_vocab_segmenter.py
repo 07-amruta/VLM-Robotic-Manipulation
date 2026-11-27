@@ -18,6 +18,8 @@ class OpenVocabSegmenter(ConfiguredNode):
         self.bridge = CvBridge()
         self.info = None
         self.noun = None
+        self.names = []
+        self.vocab = []
         self.model = YOLOE(self.param('ov_model'))
         latest = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
@@ -26,49 +28,82 @@ class OpenVocabSegmenter(ConfiguredNode):
         self.create_subscription(Image, self.param('color_topic'), self.on_image, latest)
         self.create_subscription(String, 'target_request', self.on_request, latched)
         self.pub = self.create_publisher(InstanceMaskArray, 'instance_masks/target', 10)
+        self.create_subscription(String, 'scene_vocab', self.on_vocab, latched)
+        self.vocab_pub = self.create_publisher(InstanceMaskArray, 'instance_masks/vocab', 10)
 
     def on_info(self, msg):
         self.info = msg
+
+    def set_vocabulary(self):
+        names = ([self.noun] if self.noun else []) + [v for v in self.vocab if v != self.noun]
+        if not names:
+            self.names = []
+            return
+        if names == self.names:
+            return
+        self.model.set_classes(names, self.model.get_text_pe(names))  # only when the class list changes
+        self.names = names
 
     def on_request(self, msg):
         noun = msg.data.strip()
         if not noun:
             return
-        self.model.set_classes([noun], self.model.get_text_pe([noun]))  # once per request
         self.noun = noun
+        self.set_vocabulary()
         self.get_logger().info(f'target request: {noun!r}')
+
+    def on_vocab(self, msg):
+        self.vocab = list(dict.fromkeys(v.strip() for v in msg.data.split(',') if v.strip()))
+        self.set_vocabulary()
+        self.get_logger().info(f'vocabulary: {self.vocab}')
 
     def on_image(self, msg):
         self.get_logger().info(
             f'image cb: noun={self.noun!r} info={self.info is not None}', throttle_duration_sec=2.0)
-        if self.noun is None or self.info is None:
+        if not self.names or self.info is None:
             return
         frame = self.bridge.imgmsg_to_cv2(msg, 'bgr8')
         result = self.model.predict(
             frame, conf=self.param('ov_conf'), device=self.param('yolo_device'),
             retina_masks=True, verbose=False)[0]
-        out = InstanceMaskArray()
-        out.header.stamp = msg.header.stamp
-        out.header.frame_id = self.param('color_frame')
-        out.camera_info = self.info
+        target, vocab = InstanceMaskArray(), InstanceMaskArray()
+        for out in (target, vocab):
+            out.header.stamp = msg.header.stamp
+            out.header.frame_id = self.param('color_frame')
+            out.camera_info = self.info
         if result.masks is not None and len(result.boxes):
-            best = int(result.boxes.conf.argmax())
-            mask = (result.masks.data[best].cpu().numpy() > 0.5).astype(np.uint8) * 255
-            if self.param('mask_erode_px') > 0:
-                mask = cv2.erode(mask, np.ones((3, 3), np.uint8), iterations=self.param('mask_erode_px'))
-            if mask.any():
+            conf = result.boxes.conf.cpu().numpy()
+            cls = result.boxes.cls.cpu().numpy().astype(int)
+            for c, name in enumerate(self.names):
+                idx = np.flatnonzero(cls == c)
+                if not len(idx):
+                    continue
+                best = int(idx[conf[idx].argmax()])
+                mask = (result.masks.data[best].cpu().numpy() > 0.5).astype(np.uint8) * 255
+                if self.param('mask_erode_px') > 0:
+                    mask = cv2.erode(mask, np.ones((3, 3), np.uint8), iterations=self.param('mask_erode_px'))
+                if not mask.any():
+                    continue
                 inst = InstanceMask()
-                inst.track_id = 0
-                inst.class_name = self.noun
-                inst.score = float(result.boxes.conf[best])
+                inst.track_id = c
+                inst.class_name = name
+                inst.score = float(conf[best])
                 inst.mask = self.bridge.cv2_to_imgmsg(mask, 'mono8')
-                out.instances.append(inst)
-                self.get_logger().info(
-                    f'{self.noun!r}: score {inst.score:.2f}, mask {int((mask > 0).sum())} px',
-                    throttle_duration_sec=2.0)
-        if not out.instances:
+                vocab.instances.append(inst)
+                if c == 0 and self.noun is not None:
+                    target.instances.append(inst)
+                    self.get_logger().info(
+                        f'{name!r}: score {inst.score:.2f}, mask {int((mask > 0).sum())} px',
+                        throttle_duration_sec=2.0)
+        if self.noun is not None and not target.instances:
             self.get_logger().info(f'{self.noun!r}: no detection', throttle_duration_sec=2.0)
-        self.pub.publish(out)
+        if self.vocab:
+            self.get_logger().info(
+                'vocab: ' + ', '.join(f'{i.class_name} {i.score:.2f}' for i in vocab.instances),
+                throttle_duration_sec=2.0)
+        self.pub.publish(target)
+        if self.vocab:
+            self.vocab_pub.publish(vocab)
 
 
 def main():

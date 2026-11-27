@@ -42,6 +42,8 @@ MOTION = {
     'joint_line_step': 0.05,    # rad, max per checked state
     'joint_line_speed': 1.0,    # rad/s
     'max_joint_step': 0.3,
+    'hold_rise_fraction': 0.5,  # of lift_height: target must be seen at least this much higher
+    'hold_window': 2.0,         # s of /scene_objects sampled per check
 }
 
 GRIPPER = {

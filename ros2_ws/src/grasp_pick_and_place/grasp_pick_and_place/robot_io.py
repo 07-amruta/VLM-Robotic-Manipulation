@@ -39,6 +39,7 @@ class RobotIO(Node):
         self.obstacles = None      # list of Nx3 clouds; None = not received yet
         self.obstacle_ids = []
         self.support_planes = None  # list of z; None = not received yet, [] = use SCENE
+        self.live_objects = None   # (monotonic time, SceneObjectArray) latest /scene_objects
 
         self.frame_id = None
         self.tcp_to_link = None
@@ -63,7 +64,8 @@ class RobotIO(Node):
         self.create_subscription(JointState, '/joint_states', self.on_joint_state, 10)
         self.create_subscription(SceneObjectArray, 'scene_obstacles', self.on_obstacles, latched)
         self.create_subscription(SupportPlaneArray, 'scene_support_planes', self.on_support_planes, latched)
-        
+        self.create_subscription(SceneObjectArray, '/scene_objects', self.on_live_objects, 5)
+
         self.move_group_client = ActionClient(self, MoveGroup, '/move_action')
         self.execute_client = ActionClient(self, ExecuteTrajectory, '/execute_trajectory')
         # The real gripper is driven over Modbus, not through a controller
@@ -106,6 +108,9 @@ class RobotIO(Node):
     def on_support_planes(self, msg):
         self.support_planes = list(msg.z)
 
+    def on_live_objects(self, msg):
+        self.live_objects = (time.monotonic(), msg)
+        
     def on_joint_state(self, msg):
         self.joint_map.update(zip(msg.name, msg.position))
         # Look joints up by name; JointState does not guarantee ordering

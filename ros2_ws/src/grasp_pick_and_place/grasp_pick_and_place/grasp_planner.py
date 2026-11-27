@@ -88,15 +88,23 @@ class GraspPlannerMixin:
 
         # Pass 1: first closure at which the fingers reach the object
         self.set_contact_allowed(False)
-        reach = None
+        reach, first = None, {}
         for q in closures:
             response = self.validity_at(joints, [q] * len(GRIPPER_JOINTS))
-            if any(OBJECT_ID in (c.contact_body_1, c.contact_body_2) for c in response.contacts):
-                reach = q
-                break
+            for c in response.contacts:
+                pair = (c.contact_body_1, c.contact_body_2)
+                if OBJECT_ID in pair:
+                    other = pair[0] if pair[1] == OBJECT_ID else pair[1]
+                    if other.startswith('gripper_finger_'):
+                        first.setdefault(other.split('_link')[0], round(float(q), 2))
+                    if reach is None:
+                        reach = q
+        self.get_logger().info(f'TEMP first contact per finger {first}')
         if reach is None:
             self.get_logger().info('closed-hand check: fingers never reach the object model')
             return True
+        if first:
+            reach = max(first.values())  # check up to the last finger's contact
 
         # Pass 2: with gripper-object contact allowed, every closure up to the grasp must be valid
         self.set_contact_allowed(True)
@@ -125,6 +133,16 @@ class GraspPlannerMixin:
         offsets = np.arange(-reach, reach + 1e-9, step)
         closing = grasp[:3, :3] @ self.hand_axis
         approach = grasp[:3, 0]
+        side = np.cross([0.0, 0.0, 1.0], closing)  # horizontal, perpendicular to closing
+        side = side / np.linalg.norm(side) if np.linalg.norm(side) > 1e-6 else None
+
+        def displaced(along, back):
+            moved = grasp.copy()
+            moved[:3, 3] += closing * along - approach * back
+            if side is not None:  # backing off a tilted approach also moves the hand sideways
+                moved[:3, 3] += side * (back * (approach @ side))
+            return moved
+        
         retreats = np.arange(0.0, self.extent_along(approach) + 1e-9,
                              self.get_parameter('retreat_step').value)
         seed = list(self.joint_positions)
@@ -132,8 +150,7 @@ class GraspPlannerMixin:
         for retreat in retreats:
             free, touched = [], set()
             for offset in offsets:
-                moved = grasp.copy()
-                moved[:3, 3] += closing * offset - approach * retreat
+                moved = displaced(offset, retreat)
                 joints = self.solve_ik(moved, seed, avoid_collisions=False)
                 if joints is None:
                     free.append(False)
@@ -145,9 +162,12 @@ class GraspPlannerMixin:
             run = longest_run(free)
             if run is not None and (run[1] - run[0] + 1) * step >= self.get_parameter(
                     'min_free_width').value:
-                moved = grasp.copy()
-                moved[:3, 3] += closing * (offsets[run[0]] + offsets[run[1]]) / 2.0 \
-                    - approach * retreat
+                low, high = offsets[run[0]], offsets[run[1]]
+                margin = min(2.0 * step, (high - low) / 2.0)
+                slide = float(np.clip(0.0, low + margin, high - margin))
+                self.get_logger().info(
+                    f'TEMP run low {low:.3f} high {high:.3f} slide {slide:.3f} retreat {retreat:.3f}')
+                moved = displaced(slide, retreat)
                 return moved, (run[1] - run[0] + 1) * step, retreat
         self.get_logger().info(f'hand search: touched at highest retreat: {sorted(touched)}')
         return None
