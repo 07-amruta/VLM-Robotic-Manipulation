@@ -26,7 +26,7 @@ def nodes(context):
         result.append(
             Node(package='perception', executable='scene_objects', name='scene_obstacles',
                  output='screen',
-                 parameters=[{'masks_topic': '/instance_masks/geometric'}],
+                 parameters=[{'masks_topic': '/instance_masks/geometric', 'label_shapes': True}],
                  remappings=[('scene_objects', 'scene_obstacle_clusters')],
                  additional_env=THREAD_LIMITS))
     return result

@@ -142,7 +142,16 @@ colcon build --packages-select robotiq_3f_gripper_description ur10_control ur10_
      -p target_frame:=camera_depth_optical_frame -p optical_frame:=camera_depth_optical_frame \
      -p 'crop_min:=[-1.5,-1.5,0.4]' -p 'crop_max:=[1.5,1.5,2.0]' -p depth_min:=0.4 -p depth_max:=2.0
 ```
+* Perception launch for segmenter
 
+```bash
+source /workspaces/VLM-Robotic-Manipulation/ros_env.sh
+ros2 launch perception perception.launch.py segmenter:=target obstacles:=true > /tmp/perc.log 2>&1 &
+```
+
+```bash
+tail -f /tmp/perc.log | grep --line-buffered -E "self-filter: 21|support planes|target request|score|no detection"
+```
 
 * For Robot Bringup Launch
 
@@ -153,6 +162,35 @@ ros2 launch robot_bringup bringup.launch.py object:=cube
 
 ```bash
 ros2 launch ur10_gripper_moveit_config moveit_real.launch.py
+```
+
+* Source in every terminal
+
+```bash
+source /opt/ros/humble/setup.bash; source /workspaces/VLM-Robotic-Manipulation/ros2_ws/install/setup.bash; source /tmp/h.sh
+```
+
+* For target object issue
+
+```bash
+tr '\0' '\n' < /proc/22109/environ | grep -E "CYCLONEDDS_URI|RMW_IMPLEMENTATION|ROS_LOCALHOST_ONLY|IGN_IP"
+```
+
+```bash
+echo "$CYCLONEDDS_URI | $RMW_IMPLEMENTATION | $IGN_IP"
+```
+
+```bash
+req "red object"; sleep 10; grep -a -E "score|no detection" /tmp/perc.log | tail -3
+timeout 10 ros2 topic hz /scene_objects --window 5
+```
+
+* Spawn objects
+
+```bash
+ls /tmp/obs_box.sdf /tmp/obs_cyl.sdf
+spawn /tmp/obs_box.sdf; spawn /tmp/obs_cyl.sdf
+scene_table
 ```
 
 * For Real UR10 arm Driver Launch in host
@@ -167,12 +205,22 @@ ros2 launch ur_robot_driver ur_control.launch.py ur_type:=ur10 robot_ip:=192.168
 DRY_RUN=1 HARDWARE_MODE=real ros2 run grasp_pick_and_place run_pick
 ```
 
+sim - 
+```bash
+pkill -INT -f scene_snapshot; pkill -INT -f grasp_proposer
+scene_table; run S1_dry DRY_RUN=1
+```
+
 * Real Hardware Run
 
 ```bash
 HARDWARE_MODE=real ros2 run grasp_pick_and_place run_pick
 ```
 
+sim - 
+```bash
+pick S1_1 scene_table
+```
 
 * To rest position of cylinder in Gazebo
 

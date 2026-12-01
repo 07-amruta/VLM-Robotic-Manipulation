@@ -12,6 +12,7 @@ cv2.setNumThreads(1)
 
 from cv_bridge import CvBridge
 from perception_msgs.msg import InstanceMaskArray, SceneObject, SceneObjectArray
+from perception.shape import shape_label
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, Image
 from tf2_ros import Buffer, TransformException, TransformListener
@@ -72,6 +73,8 @@ class SceneObjects(ConfiguredNode):
         out.header.stamp = msg.header.stamp
         out.header.frame_id = target_frame
         for track_id, name, score, cloud in found:
+            if self.param('label_shapes') and name == 'object':
+                name = shape_label(cloud, self.param('dome_slice'), self.param('dome_ratio'))
             obj = SceneObject()
             obj.track_id, obj.class_name, obj.score = int(track_id), name, float(score)
             obj.cloud = to_pointcloud2(cloud, out.header)

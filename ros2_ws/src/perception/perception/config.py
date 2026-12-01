@@ -66,4 +66,8 @@ PERCEPTION = {
     # open-vocabulary producer
     'ov_model': 'yoloe-11s-seg.pt',
     'ov_conf': 0.05,
+    # shape labels (consumer)
+    'label_shapes': False,
+    'dome_slice': 0.15,   # keep equal to grasp_pick_and_place SHAPE
+    'dome_ratio': 0.8,
 }
