@@ -79,22 +79,23 @@ class OpenVocabSegmenter(ConfiguredNode):
                 if not len(idx):
                     continue
                 best = int(idx[conf[idx].argmax()])
-                mask = (result.masks.data[best].cpu().numpy() > 0.5).astype(np.uint8) * 255
-                if self.param('mask_erode_px') > 0:
-                    mask = cv2.erode(mask, np.ones((3, 3), np.uint8), iterations=self.param('mask_erode_px'))
-                if not mask.any():
-                    continue
-                inst = InstanceMask()
-                inst.track_id = c
-                inst.class_name = name
-                inst.score = float(conf[best])
-                inst.mask = self.bridge.cv2_to_imgmsg(mask, 'mono8')
-                vocab.instances.append(inst)
-                if c == 0 and self.noun is not None:
-                    target.instances.append(inst)
-                    self.get_logger().info(
-                        f'{name!r}: score {inst.score:.2f}, mask {int((mask > 0).sum())} px',
-                        throttle_duration_sec=2.0)
+                for k in (int(i) for i in idx[np.argsort(-conf[idx])]):
+                    mask = (result.masks.data[k].cpu().numpy() > 0.5).astype(np.uint8) * 255
+                    if self.param('mask_erode_px') > 0:
+                        mask = cv2.erode(mask, np.ones((3, 3), np.uint8), iterations=self.param('mask_erode_px'))
+                    if not mask.any():
+                        continue
+                    inst = InstanceMask()
+                    inst.track_id = len(vocab.instances)
+                    inst.class_name = name
+                    inst.score = float(conf[k])
+                    inst.mask = self.bridge.cv2_to_imgmsg(mask, 'mono8')
+                    vocab.instances.append(inst)
+                    if k == best and c == 0 and self.noun is not None:
+                        target.instances.append(inst)
+                        self.get_logger().info(
+                            f'{name!r}: score {inst.score:.2f}, mask {int((mask > 0).sum())} px',
+                            throttle_duration_sec=2.0)
         if self.noun is not None and not target.instances:
             self.get_logger().info(f'{self.noun!r}: no detection', throttle_duration_sec=2.0)
         if self.vocab:
@@ -102,8 +103,7 @@ class OpenVocabSegmenter(ConfiguredNode):
                 'vocab: ' + ', '.join(f'{i.class_name} {i.score:.2f}' for i in vocab.instances),
                 throttle_duration_sec=2.0)
         self.pub.publish(target)
-        if self.vocab:
-            self.vocab_pub.publish(vocab)
+        self.vocab_pub.publish(vocab)
 
 
 def main():

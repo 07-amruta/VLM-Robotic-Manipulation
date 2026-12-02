@@ -40,6 +40,9 @@ class RobotIO(Node):
         self.obstacle_ids = []
         self.support_planes = None  # list of z; None = not received yet, [] = use SCENE
         self.live_objects = None   # (monotonic time, SceneObjectArray) latest /scene_objects
+        self.target_missed = 0     # consecutive /scene_objects_named messages without the target at its capture position
+        self.target_msg = None     # receipt time of the last message counted
+        self.stage = None          # 'pre' | 'approach' while the arm moves toward the target
 
         self.frame_id = None
         self.tcp_to_link = None
@@ -64,8 +67,7 @@ class RobotIO(Node):
         self.create_subscription(JointState, '/joint_states', self.on_joint_state, 10)
         self.create_subscription(SceneObjectArray, 'scene_obstacles', self.on_obstacles, latched)
         self.create_subscription(SupportPlaneArray, 'scene_support_planes', self.on_support_planes, latched)
-        self.create_subscription(SceneObjectArray, '/scene_objects', self.on_live_objects, 5)
-
+        self.create_subscription(SceneObjectArray, '/scene_objects_named', self.on_live_objects, 5)
         self.move_group_client = ActionClient(self, MoveGroup, '/move_action')
         self.execute_client = ActionClient(self, ExecuteTrajectory, '/execute_trajectory')
         # The real gripper is driven over Modbus, not through a controller
@@ -126,14 +128,25 @@ class RobotIO(Node):
         rclpy.spin_until_future_complete(self, future)
         return future.result()
 
-    def run_goal(self, client, goal):
+    def run_goal(self, client, goal, watch=None):
+        """Sends a goal and waits for its result. `watch`, if given, is called every ~50 ms while
+        the goal runs; if it raises, the goal is cancelled and the exception propagates."""
         future = client.send_goal_async(goal)
         rclpy.spin_until_future_complete(self, future)
         handle = future.result()
         if not handle.accepted:
             return None
         result_future = handle.get_result_async()
-        rclpy.spin_until_future_complete(self, result_future)
+        while rclpy.ok() and not result_future.done():
+            rclpy.spin_once(self, timeout_sec=0.05)
+            if watch is None:
+                continue
+            try:
+                watch()
+            except Exception as err:
+                self.get_logger().warn(f'Cancelling goal: {err}')
+                rclpy.spin_until_future_complete(self, handle.cancel_goal_async(), timeout_sec=3.0)
+                raise
         return result_future.result().result
 
     def spin_for(self, seconds):

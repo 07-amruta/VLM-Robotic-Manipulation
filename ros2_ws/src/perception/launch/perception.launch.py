@@ -29,6 +29,13 @@ def nodes(context):
                  parameters=[{'masks_topic': '/instance_masks/geometric', 'label_shapes': True}],
                  remappings=[('scene_objects', 'scene_obstacle_clusters')],
                  additional_env=THREAD_LIMITS))
+    if mode == 'target':
+        result.append(
+            Node(package='perception', executable='scene_objects', name='scene_objects_named',
+                 output='screen',
+                 parameters=[{'masks_topic': '/instance_masks/vocab'}],
+                 remappings=[('scene_objects', 'scene_objects_named')],
+                 additional_env=THREAD_LIMITS))
     return result
 
 

@@ -154,19 +154,19 @@ class MotionMixin:
         self.time_parameterize(trajectory)
         return trajectory, end
 
-    def execute_trajectory(self, trajectory):
+    def execute_trajectory(self, trajectory, watch=None):
         goal = ExecuteTrajectory.Goal()
         goal.trajectory = trajectory
-        result = self.run_goal(self.execute_client, goal)
+        result = self.run_goal(self.execute_client, goal, watch)
         if result is None or result.error_code.val != MOVEIT_SUCCESS:
             code = None if result is None else result.error_code.val
             self.get_logger().error(f'Trajectory execution failed (code {code})')
             return False
         return True
 
-    def line_move(self, target, label):
+    def line_move(self, target, label, watch=None):
         """Straight-line move from the actual current state; raises if it fails."""
         self.spin_for(0.3)  # let /joint_states settle before planning from the current state
         plan = self.plan_line(self.joint_positions, target)
-        if plan is None or not self.execute_trajectory(plan[0]):
+        if plan is None or not self.execute_trajectory(plan[0], watch):
             raise RuntimeError(f'{label} failed')

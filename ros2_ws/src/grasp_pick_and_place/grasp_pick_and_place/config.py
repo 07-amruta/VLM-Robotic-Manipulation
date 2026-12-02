@@ -44,6 +44,8 @@ MOTION = {
     'max_joint_step': 0.3,
     'hold_rise_fraction': 0.5,  # of lift_height: target must be seen at least this much higher
     'hold_window': 2.0,         # s of /scene_objects sampled per check
+    'target_move_tol': 0.05,    # m, target centroid may drift this far from its capture position
+    'target_move_msgs': 3,      # consecutive messages without it before it counts as moved
 }
 
 GRIPPER = {

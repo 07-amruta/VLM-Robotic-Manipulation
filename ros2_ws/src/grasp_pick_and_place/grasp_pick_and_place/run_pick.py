@@ -34,6 +34,9 @@ class CloseFailed(RuntimeError):
 class HoldFailed(RuntimeError):
     """Target not carried with the hand (slipped or dropped)."""
 
+class TargetMoved(RuntimeError):
+    """Target no longer at its capture position."""
+
 def background_nodes():
     """Nodes started with the sequence: the scene source."""
     if SCENE_SOURCE == 'manual':
@@ -162,6 +165,7 @@ def place_all(robot):
     placed, tried = [], []
     log = robot.get_logger()
     for rank, proposal in enumerate(proposals, 1):
+        check_target(robot)
         label = 'fallback' if rank == len(proposals) else str(rank)
         poses = robot.hand_poses(proposal)
         if not poses:
@@ -195,15 +199,17 @@ def log_fingers(robot, label):
     robot.get_logger().info(f'TEMP fingers {label} {np.round(robot.finger_positions, 3).tolist()}')
 
 def check_hold(robot, initial_z, label):
-    """True: target seen near its capture position and risen. None: not seen there (unverified).
-    Raises HoldFailed if seen there but not risen. Needs TARGET_CLASS (else None)."""
+    """True: a target-class instance has risen enough, seen anywhere. None: nothing seen risen
+    or near its capture position (unverified). Raises HoldFailed if seen near it but not risen.
+    Needs TARGET_CLASS (else None)."""
     target = os.environ.get('TARGET_CLASS', '').strip()
     if not target:
         return None
+    need = robot.get_parameter('hold_rise_fraction').value * robot.get_parameter('lift_height').value
     ref = robot.scene_points[:, :2].mean(axis=0)
-    radius = 0.5 * float(np.linalg.norm(robot.object_size[:2]))  # same-class objects elsewhere are not the target
-    since, last, z, stats = time.monotonic(), 0.0, None, None
-    msgs, same_class, nearest = 0, 0, None
+    radius = 0.5 * float(np.linalg.norm(robot.object_size[:2]))
+    since, last, best = time.monotonic(), 0.0, None
+    msgs, same_class, nearest, oversize = 0, 0, None, 0
     while time.monotonic() - since < robot.get_parameter('hold_window').value:
         rclpy.spin_once(robot, timeout_sec=0.1)
         live = robot.live_objects
@@ -211,7 +217,6 @@ def check_hold(robot, initial_z, label):
             continue
         last = live[0]
         msgs += 1
-        near = []
         for o in live[1].objects:
             if o.class_name != target:
                 continue
@@ -219,36 +224,81 @@ def check_hold(robot, initial_z, label):
             dist = float(np.linalg.norm(pts[:, :2].mean(axis=0) - ref))
             same_class += 1
             nearest = dist if nearest is None else min(nearest, dist)
-            if dist <= radius:
-                near.append(pts)
-        if near:
-            pts = max(near, key=len)
-            z = float(pts[:, 2].mean())
-            stats = (len(pts), pts.min(0), pts.max(0))
-    if z is None:
+            if np.ptp(pts, axis=0).max() > 2.0 * float(np.max(robot.object_size)):
+                oversize += 1  # mask spilled onto background/arm, not an object cloud
+                continue
+            risen = float(pts[:, 2].mean()) - initial_z >= need
+            if (risen or dist <= radius) and (
+                    best is None or (risen, pts[:, 2].mean()) > (best[0], best[1][:, 2].mean())):
+                best = (risen, pts)
+    if best is None:
         near_txt = 'none' if nearest is None else f'{nearest:.3f}'
         robot.get_logger().warn(
-            f'Hold after {label}: target not seen near its capture position, unverified '
+            f'Hold after {label}: target not seen risen or near its capture position, unverified '
             f'(msgs {msgs}, {target!r} objects {same_class}, nearest {near_txt} m, gate {radius:.3f} m)')
         return None
-    rise = z - initial_z
-    need = robot.get_parameter('hold_rise_fraction').value * robot.get_parameter('lift_height').value
+    pts = best[1]
+    rise = float(pts[:, 2].mean()) - initial_z
     robot.get_logger().info(
-        f'Hold after {label}: rise {rise:.3f} m (need {need:.3f}), cloud n={stats[0]} '
-        f'z {stats[1][2]:.3f}..{stats[2][2]:.3f}')
+        f'Hold after {label}: rise {rise:.3f} m (need {need:.3f}), cloud n={len(pts)} '
+        f'z {pts[:, 2].min():.3f}..{pts[:, 2].max():.3f}')
     if rise < need:
         raise HoldFailed(f'Target not held after {label} (rise {rise:.3f} m)')
     return True
 
+def check_target(robot):
+    """Raises TargetMoved when, for `target_move_msgs` consecutive new messages, a TARGET_CLASS
+    instance is seen away from the capture position and from every known obstacle while none is
+    at the capture position. Seeing nothing (arm occlusion) never counts. No-op without
+    TARGET_CLASS or fresh data."""
+    target = os.environ.get('TARGET_CLASS', '').strip()
+    live = robot.live_objects
+    if not target or live is None or live[0] == robot.target_msg or time.monotonic() - live[0] > 2.0:
+        return
+    robot.target_msg = live[0]
+    ref = robot.scene_points[:, :2].mean(axis=0)
+    tol = robot.get_parameter('target_move_tol').value
+    limit = 2.0 * float(np.max(robot.object_size))
+    known = [o[:, :2].mean(axis=0) for o in robot.obstacles or []]
+    at_ref = elsewhere = False
+    for o in live[1].objects:
+        if o.class_name != target:
+            continue
+        pts = np.frombuffer(o.cloud.data, np.float32).reshape(-1, 3)
+        if np.ptp(pts, axis=0).max() > limit:
+            continue  # mask spilled onto background/arm
+        c = pts[:, :2].mean(axis=0)
+        if np.linalg.norm(c - ref) <= tol:
+            at_ref = True
+        elif all(np.linalg.norm(c - k) > tol for k in known):
+            elsewhere = True
+    robot.target_missed = robot.target_missed + 1 if elsewhere and not at_ref else 0
+    if robot.target_missed >= robot.get_parameter('target_move_msgs').value:
+        raise TargetMoved(f'Target left its capture position ({robot.target_missed} messages)')
+
+
+def watch_target(robot, seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        rclpy.spin_once(robot, timeout_sec=0.1)
+        check_target(robot)
+
 def execute_pick(robot, plan):
+    robot.stage = None
+    watch = lambda: check_target(robot)
+    watch_target(robot, 1.5)
     initial_z = float(robot.scene_points[:, 2].mean())
     goals = plan['goals']
 
     robot.set_contact_allowed(False)
     confirm_stage('Pre-grasp')
     robot.get_logger().info('Pre-grasp')
-    if not robot.execute_trajectory(plan['pre_trajectory']):
+    robot.stage = 'pre'
+    if not robot.execute_trajectory(plan['pre_trajectory'], watch):
         raise RuntimeError('Pre-grasp failed')
+    robot.get_logger().info('Pre-grasp done')
+    robot.target_missed = 0
+    watch_target(robot, 2.0)  # hard check at the pre-grasp pose; raises TargetMoved
     confirm_stage('Approach')
     robot.get_logger().info('Approach')
     robot.spin_for(0.3)
@@ -256,7 +306,8 @@ def execute_pick(robot, plan):
     planned = dict(zip(traj.joint_names, traj.points[-1].positions))
     deviation = max(abs(planned[n] - q) for n, q in zip(ARM_JOINTS, robot.joint_positions))
     robot.get_logger().info(f'TEMP pre-grasp deviation {deviation:.4f} rad')
-    robot.line_move(goals['grasp'], 'Approach')
+    robot.stage = 'approach'
+    robot.line_move(goals['grasp'], 'Approach', watch)
 
     robot.set_contact_allowed(True)
     confirm_stage('Close gripper')
@@ -304,11 +355,13 @@ def recover(robot, plan, err):
         raise RuntimeError('Recovery: could not open the gripper')
     if isinstance(err, HoldFailed):
         return  # at the lift pose with the hand open, above the object: re-capture from here
-    if isinstance(err, CloseFailed):
+    if isinstance(err, CloseFailed) or (isinstance(err, TargetMoved) and robot.stage == 'approach'):
         try:
             robot.line_move(plan['goals']['pre'], 'Retreat')
         except RuntimeError as e:
             log.warn(f'{e}; clearing via the up pose')
+    if isinstance(err, TargetMoved) and robot.stage is None:
+        return  # arm never left the up pose
     robot.spin_for(0.3)
     up = robot.plan_joint_path(
         list(robot.joint_positions), robot.get_parameter('up_joints').value)
@@ -320,6 +373,7 @@ def reset_inputs(robot):
     """Drop the previous capture so ready() waits for the new one."""
     robot.candidates = robot.scene_points = robot.obstacles = robot.support_planes = None
     robot.rejections.clear()
+    robot.target_missed = 0
 
 def pick(robot, placed, proposal_count):
     """Best placement first; executes the first one whose whole pick is feasible."""
@@ -346,7 +400,7 @@ def pick(robot, placed, proposal_count):
             return 'stopped'
         try:
             held = execute_pick(robot, plan)
-        except (CloseFailed, HoldFailed) as err:
+        except (CloseFailed, HoldFailed, TargetMoved) as err:
             recover(robot, plan, err)
             return 'retry'
         robot.get_logger().info(f'Pick complete (hold {"verified" if held else "not verified"})')
@@ -375,8 +429,13 @@ def main():
                 reset_inputs(robot)
             capture_scene(robot)
             prepare(robot)
-            placed, proposal_count = place_all(robot)
-            if pick(robot, placed, proposal_count) != 'retry':
+            try:
+                placed, proposal_count = place_all(robot)
+                outcome = pick(robot, placed, proposal_count)
+            except TargetMoved as err:
+                robot.get_logger().warn(f'{err}: re-capturing')
+                outcome = 'retry'
+            if outcome != 'retry':
                 break
         else:
             raise RuntimeError(f'Target not held after {MAX_ATTEMPTS} attempts')
