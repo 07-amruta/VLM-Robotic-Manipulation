@@ -101,6 +101,8 @@ RUN apt-get update && apt-get install -y \
     libopencv-dev \
     && rm -rf /var/lib/apt/lists/*
 
+RUN echo '[ -f /workspaces/VLM-Robotic-Manipulation/tmp/env_setup.sh ] && source /workspaces/VLM-Robotic-Manipulation/tmp/env_setup.sh' >> /root/.bashrc
+
 # Python libraries
 RUN pip3 install --no-cache-dir \
     numpy \

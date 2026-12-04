@@ -1,6 +1,9 @@
 import cv2
 import numpy as np
+import faulthandler
+import signal
 from cv_bridge import CvBridge
+from rclpy.qos import qos_profile_sensor_data
 from perception_msgs.msg import InstanceMask, InstanceMaskArray
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import CameraInfo, Image
@@ -24,8 +27,9 @@ class OpenVocabSegmenter(ConfiguredNode):
         latest = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
+        img_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
         self.create_subscription(CameraInfo, self.param('color_info_topic'), self.on_info, latest)
-        self.create_subscription(Image, self.param('color_topic'), self.on_image, latest)
+        self.create_subscription(Image, self.param('color_topic'), self.on_image, img_qos)
         self.create_subscription(String, 'target_request', self.on_request, latched)
         self.pub = self.create_publisher(InstanceMaskArray, 'instance_masks/target', 10)
         self.create_subscription(String, 'scene_vocab', self.on_vocab, latched)
@@ -107,4 +111,5 @@ class OpenVocabSegmenter(ConfiguredNode):
 
 
 def main():
+    faulthandler.register(signal.SIGUSR1, all_threads=True)  # dump stacks on demand
     run_node(OpenVocabSegmenter)
