@@ -37,6 +37,9 @@ class HoldFailed(RuntimeError):
 class TargetMoved(RuntimeError):
     """Target no longer at its capture position."""
 
+class ObstacleMoved(TargetMoved):
+    """A known obstacle left its capture position."""
+
 def background_nodes():
     """Nodes started with the sequence: the scene source."""
     if SCENE_SOURCE == 'manual':
@@ -165,7 +168,7 @@ def place_all(robot):
     placed, tried = [], []
     log = robot.get_logger()
     for rank, proposal in enumerate(proposals, 1):
-        check_target(robot)
+        check_scene(robot)
         label = 'fallback' if rank == len(proposals) else str(rank)
         poses = robot.hand_poses(proposal)
         if not poses:
@@ -209,7 +212,7 @@ def check_hold(robot, initial_z, label):
     ref = robot.scene_points[:, :2].mean(axis=0)
     radius = 0.5 * float(np.linalg.norm(robot.object_size[:2]))
     since, last, best = time.monotonic(), 0.0, None
-    msgs, same_class, nearest, oversize = 0, 0, None, 0
+    msgs, same_class, nearest, oversize, top = 0, 0, None, 0, None
     while time.monotonic() - since < robot.get_parameter('hold_window').value:
         rclpy.spin_once(robot, timeout_sec=0.1)
         live = robot.live_objects
@@ -227,6 +230,7 @@ def check_hold(robot, initial_z, label):
             if np.ptp(pts, axis=0).max() > 2.0 * float(np.max(robot.object_size)):
                 oversize += 1  # mask spilled onto background/arm, not an object cloud
                 continue
+            top = float(pts[:, 2].mean()) if top is None else max(top, float(pts[:, 2].mean()))
             risen = float(pts[:, 2].mean()) - initial_z >= need
             if (risen or dist <= radius) and (
                     best is None or (risen, pts[:, 2].mean()) > (best[0], best[1][:, 2].mean())):
@@ -235,7 +239,9 @@ def check_hold(robot, initial_z, label):
         near_txt = 'none' if nearest is None else f'{nearest:.3f}'
         robot.get_logger().warn(
             f'Hold after {label}: target not seen risen or near its capture position, unverified '
-            f'(msgs {msgs}, {target!r} objects {same_class}, nearest {near_txt} m, gate {radius:.3f} m)')
+            f'(msgs {msgs}, {target!r} objects {same_class}, nearest {near_txt} m, gate {radius:.3f} m)'
+            f', oversize {oversize}, top mean z {top}, need > {initial_z + need:.3f})'
+        )
         return None
     pts = best[1]
     rise = float(pts[:, 2].mean()) - initial_z
@@ -276,16 +282,40 @@ def check_target(robot):
     if robot.target_missed >= robot.get_parameter('target_move_msgs').value:
         raise TargetMoved(f'Target left its capture position ({robot.target_missed} messages)')
 
+def check_obstacles(robot):
+    """Raises ObstacleMoved when, for `target_move_msgs` consecutive new messages, a known
+    obstacle has no cluster at its capture position and a cluster sits where neither an
+    obstacle nor the target was. Either condition alone (arm occlusion, arm leak) never counts."""
+    live = robot.live_clusters
+    if not robot.obstacles or live is None or live[0] == robot.cluster_msg \
+            or time.monotonic() - live[0] > 2.0:
+        return
+    robot.cluster_msg = live[0]
+    tol = robot.get_parameter('target_move_tol').value
+    known = [o[:, :2].mean(axis=0) for o in robot.obstacles]
+    ref = robot.scene_points[:, :2].mean(axis=0)
+    seen = [np.frombuffer(o.cloud.data, np.float32).reshape(-1, 3)[:, :2].mean(axis=0)
+            for o in live[1].objects]
+    missing = any(all(np.linalg.norm(c - k) > tol for c in seen) for k in known)
+    extra = any(all(np.linalg.norm(c - p) > tol for p in known + [ref]) for c in seen)
+    robot.obstacle_missed = robot.obstacle_missed + 1 if missing and extra else 0
+    if robot.obstacle_missed >= robot.get_parameter('target_move_msgs').value:
+        raise ObstacleMoved(f'Obstacle moved ({robot.obstacle_missed} messages)')
+
+
+def check_scene(robot):
+    check_target(robot)
+    check_obstacles(robot)
 
 def watch_target(robot, seconds):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         rclpy.spin_once(robot, timeout_sec=0.1)
-        check_target(robot)
+        check_scene(robot)
 
 def execute_pick(robot, plan):
     robot.stage = None
-    watch = lambda: check_target(robot)
+    watch = lambda: check_scene(robot)
     watch_target(robot, 1.5)
     initial_z = float(robot.scene_points[:, 2].mean())
     goals = plan['goals']
@@ -298,6 +328,7 @@ def execute_pick(robot, plan):
         raise RuntimeError('Pre-grasp failed')
     robot.get_logger().info('Pre-grasp done')
     robot.target_missed = 0
+    robot.obstacle_missed = 0
     watch_target(robot, 2.0)  # hard check at the pre-grasp pose; raises TargetMoved
     confirm_stage('Approach')
     robot.get_logger().info('Approach')
@@ -331,7 +362,7 @@ def execute_pick(robot, plan):
         raise RuntimeError('Up move failed')
     log_fingers(robot, 'after up')
     after_up = check_hold(robot, initial_z, 'Up')
-    return bool(lifted or after_up)
+    return lifted, after_up
 
 
 def approve(robot, grasp):
@@ -374,6 +405,7 @@ def reset_inputs(robot):
     robot.candidates = robot.scene_points = robot.obstacles = robot.support_planes = None
     robot.rejections.clear()
     robot.target_missed = 0
+    robot.obstacle_missed = 0
 
 def pick(robot, placed, proposal_count):
     """Best placement first; executes the first one whose whole pick is feasible."""
@@ -399,11 +431,13 @@ def pick(robot, placed, proposal_count):
                 continue
             return 'stopped'
         try:
-            held = execute_pick(robot, plan)
+            lifted, after_up = execute_pick(robot, plan)
         except (CloseFailed, HoldFailed, TargetMoved) as err:
             recover(robot, plan, err)
             return 'retry'
-        robot.get_logger().info(f'Pick complete (hold {"verified" if held else "not verified"})')
+        status = ('Lift and Up' if lifted and after_up else 'Lift only' if lifted
+                  else 'Up only' if after_up else 'none')
+        robot.get_logger().info(f'Pick complete (hold verified: {status})')
         return 'complete'
 
     summary = ', '.join(f'{n}x {reason}' for reason, n in robot.rejections.most_common())

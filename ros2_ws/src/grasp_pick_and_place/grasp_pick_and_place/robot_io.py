@@ -53,6 +53,9 @@ class RobotIO(Node):
         self.box_axes = None       # +-x and +-y of the object box, in the scene frame
         self.round_object = False
         self.sphere = False
+        self.live_clusters = None  # (monotonic time, SceneObjectArray) latest /scene_obstacle_clusters
+        self.obstacle_missed = 0
+        self.cluster_msg = None
 
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
@@ -68,6 +71,7 @@ class RobotIO(Node):
         self.create_subscription(SceneObjectArray, 'scene_obstacles', self.on_obstacles, latched)
         self.create_subscription(SupportPlaneArray, 'scene_support_planes', self.on_support_planes, latched)
         self.create_subscription(SceneObjectArray, '/scene_objects_named', self.on_live_objects, 5)
+        self.create_subscription(SceneObjectArray, '/scene_obstacle_clusters', self.on_live_clusters, 5)
         self.move_group_client = ActionClient(self, MoveGroup, '/move_action')
         self.execute_client = ActionClient(self, ExecuteTrajectory, '/execute_trajectory')
         # The real gripper is driven over Modbus, not through a controller
@@ -112,6 +116,9 @@ class RobotIO(Node):
 
     def on_live_objects(self, msg):
         self.live_objects = (time.monotonic(), msg)
+
+    def on_live_clusters(self, msg):
+        self.live_clusters = (time.monotonic(), msg)
         
     def on_joint_state(self, msg):
         self.joint_map.update(zip(msg.name, msg.position))

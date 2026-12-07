@@ -127,9 +127,9 @@ SHAPE = {
 }
 
 SEARCH = {
-    'search_step': 0.005,
+    'search_step': 0.01,
     'search_reach': 0.04,
-    'retreat_step': 0.01,
+    'retreat_step': 0.02,
     'min_free_width': 0.005,
 }
 
