@@ -112,7 +112,7 @@ class GraspPlannerMixin:
         for q in [c for c in closures if c <= last] + [last]:
             response = self.validity_at(joints, [q] * len(GRIPPER_JOINTS))
             tolerance = self.get_parameter('contact_tolerance').value
-            ground = {SUPPORT_ID, FLOOR_ID}
+            ground = {SUPPORT_ID, FLOOR_ID, 'ground_plane'}
             deep = [c for c in response.contacts
                     if c.depth > (tolerance if {c.contact_body_1, c.contact_body_2} & ground
                                   else 0.0)]
@@ -175,6 +175,10 @@ class GraspPlannerMixin:
     def targets(self, grasp):
         # Start outside the object's bounding sphere, whatever its size
         back = 0.5 * np.linalg.norm(self.object_size) + self.get_parameter('approach_margin').value
+        grasp = grasp.copy()
+        if self.support_planes and self.object_support <= min(self.support_planes):
+            # object on the lowest plane: keep the fingertips out of the floor model's noise band
+            grasp[2, 3] += self.get_parameter('contact_tolerance').value
         pre, lift = grasp.copy(), grasp.copy()
         pre[:3, 3] -= back * grasp[:3, 0]
         lift[:3, 3] += [0.0, 0.0, self.get_parameter('lift_height').value]

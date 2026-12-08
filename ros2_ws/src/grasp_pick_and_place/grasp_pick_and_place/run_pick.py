@@ -27,6 +27,7 @@ CAPTURE_ATTEMPTS = 3
 CAPTURE_WAIT = 30.0          # s, retry a failed capture (perception warm-up) before giving up
 CAPTURE_RETRY_PERIOD = 1.0   # s
 MAX_ATTEMPTS = 3  # first try + 2 re-captures
+ABSENT_WAIT = 10.0           # s, "no such object" this long after the first miss = target absent
 
 class CloseFailed(RuntimeError):
     """Gripper closed without holding the object."""
@@ -84,15 +85,27 @@ def spin_until(node, condition, timeout):
 
 # ---------- sequence steps ----------
 def trigger_capture(robot, client):
-    """Calls the capture service until it succeeds or CAPTURE_WAIT elapses."""
+    """Calls the capture service until it succeeds, CAPTURE_WAIT elapses, or the target
+    stays undetected for ABSENT_WAIT."""
     deadline = time.monotonic() + CAPTURE_WAIT
+    absent_since = None
     while True:
         future = client.call_async(Trigger.Request())
         rclpy.spin_until_future_complete(robot, future)
         result = future.result()
         robot.get_logger().info(f'capture: {result.message}')
-        if result.success or time.monotonic() >= deadline:
-            return result.success
+        robot.capture_message = result.message
+        if result.success:
+            return True
+        now = time.monotonic()
+        if result.message.startswith(('No object of class', 'No objects received')):
+            absent_since = absent_since or now
+            if now - absent_since >= ABSENT_WAIT:
+                return False
+        else:
+            absent_since = None
+        if now >= deadline:
+            return False
         spin_until(robot, lambda: False, CAPTURE_RETRY_PERIOD)
 
 def capture_scene(robot):
@@ -120,7 +133,10 @@ def capture_scene(robot):
                 robot, lambda: bool(received), POSE_TIMEOUT):
             break
     else:
-        raise RuntimeError('No grasp pose received')
+        absent = getattr(robot, 'capture_message', '').startswith(
+            ('No object of class', 'No objects received'))
+        raise RuntimeError(f'Target {target!r} not detected' if absent and target
+                           else 'No grasp pose received')
 
     pose = received[0]
     robot.get_logger().info(
@@ -238,7 +254,7 @@ def check_hold(robot, initial_z, label):
     if best is None:
         near_txt = 'none' if nearest is None else f'{nearest:.3f}'
         robot.get_logger().warn(
-            f'Hold after {label}: target not seen risen or near its capture position, unverified '
+            f'Hold after {label}: target not seen risen or near its capture position, unverified  '       
             f'(msgs {msgs}, {target!r} objects {same_class}, nearest {near_txt} m, gate {radius:.3f} m)'
             f', oversize {oversize}, top mean z {top}, need > {initial_z + need:.3f})'
         )

@@ -168,6 +168,7 @@ ros2 launch ur10_gripper_moveit_config moveit_real.launch.py
 
 ```bash
 source /opt/ros/humble/setup.bash; source /workspaces/VLM-Robotic-Manipulation/ros2_ws/install/setup.bash; source /tmp/h.sh
+source /workspaces/VLM-Robotic-Manipulation/tmp/edge_scenes.sh
 ```
 
 * For target object issue
