@@ -112,7 +112,7 @@ class GraspPlannerMixin:
         for q in [c for c in closures if c <= last] + [last]:
             response = self.validity_at(joints, [q] * len(GRIPPER_JOINTS))
             tolerance = self.get_parameter('contact_tolerance').value
-            ground = {SUPPORT_ID, FLOOR_ID, 'ground_plane'}
+            ground = {SUPPORT_ID, FLOOR_ID, 'ground_plane', *self.obstacle_ids}
             deep = [c for c in response.contacts
                     if c.depth > (tolerance if {c.contact_body_1, c.contact_body_2} & ground
                                   else 0.0)]

@@ -15,7 +15,7 @@ def nodes(context):
         Node(package='perception', executable=PRODUCERS[mode], output='screen',
              additional_env=producer_env),
         Node(package='perception', executable='scene_objects', output='screen',
-             parameters=[{'masks_topic': f'/instance_masks/{mode}'}],
+             parameters=[{'masks_topic': f'/instance_masks/{mode}', 'self_filter': mode != 'geometric'}],
              additional_env=THREAD_LIMITS),
     ]
     if mode != 'geometric':
@@ -33,7 +33,7 @@ def nodes(context):
         result.append(
             Node(package='perception', executable='scene_objects', name='scene_objects_named',
                  output='screen',
-                 parameters=[{'masks_topic': '/instance_masks/vocab'}],
+                 parameters=[{'masks_topic': '/instance_masks/vocab', 'self_filter': True}],
                  remappings=[('scene_objects', 'scene_objects_named')],
                  additional_env=THREAD_LIMITS))
     return result

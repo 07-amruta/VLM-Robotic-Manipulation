@@ -99,7 +99,9 @@ class GripperMixin:
         centre = (pair + opposing) / 2.0
         direction = pair - opposing
         direction[0] = 0.0  # x is the approach axis of the grasp frame
-        centre[0] = self.get_parameter('hand_centre_depth').value
+        depth = self.get_parameter('hand_centre_depth').value
+        if not np.isnan(depth):
+            centre[0] = depth
         if HARDWARE_MODE == 'real':
             centre[1] += 0.0385  # temporary test: restore pre-URDF closing centre
         gap = float(np.linalg.norm(direction))

@@ -210,9 +210,12 @@ class SceneSnapshot(Node):
                 target = np.frombuffer(chosen.cloud.data, np.float32).reshape(-1, 3)
                 margin = self.get_parameter('obstacle_dedup_margin').value
                 lo, hi = target.min(0) - margin, target.max(0) + margin
+                lo, hi = target.min(0) - margin, target.max(0) + margin
+                self.get_logger().info(f'TEMP clusters {[(np.round(np.frombuffer(o.cloud.data, np.float32).reshape(-1,3).mean(0),3).tolist(), o.cloud.width) for o in self.obstacles_msg.objects]} bbox {np.round(lo,3).tolist()} {np.round(hi,3).tolist()}')
                 for o in self.obstacles_msg.objects:
-                    centroid = np.frombuffer(o.cloud.data, np.float32).reshape(-1, 3).mean(0)
-                    if not np.all((centroid >= lo) & (centroid <= hi)):
+                    pts = np.frombuffer(o.cloud.data, np.float32).reshape(-1, 3)
+                    inside = np.all((pts >= lo) & (pts <= hi), axis=1).mean()
+                    if inside < 0.5:
                         out.objects.append(o)
         out.header.stamp = self.get_clock().now().to_msg()
         self.obstacles_pub.publish(out)

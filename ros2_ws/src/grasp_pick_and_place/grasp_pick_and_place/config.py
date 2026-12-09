@@ -46,6 +46,7 @@ MOTION = {
     'hold_window': 2.0,         # s of /scene_objects sampled per check
     'target_move_tol': 0.05,    # m, target centroid may drift this far from its capture position
     'target_move_msgs': 3,      # consecutive messages without it before it counts as moved
+    'close_settle': 1.0,        # s, arm at rest after Approach before the fingers close
 }
 
 GRIPPER = {
@@ -63,11 +64,11 @@ GRIPPER = {
     'contact_tolerance': 0.005,  # m, closed-hand contact depth ignored as model noise
     'close_timeout': 15.0,
     'motion_eps': 0.01,
-    'stall_count': 2,
+    'stall_count': 4,
     'hand_pair_frames': ['gripper_finger_1_link_3', 'gripper_finger_2_link_3'],
     'hand_opposing_frame': 'gripper_finger_middle_link_3',
     'hand_palm_frame': 'gripper_palm',
-    'hand_centre_depth': 0.0 if HARDWARE_MODE == 'sim' else 0.10,  # m, tcp -> pad midpoint along approach; measured on real
+    'hand_centre_depth': float('nan') if HARDWARE_MODE == 'sim' else 0.10,  # m; nan = from finger frames
 }
 
 PROPOSER = {
@@ -163,5 +164,5 @@ TARGET = {'target_class': '', 'target_point': [0.0, 0.0, 0.0], 'target_radius': 
 SAFETY = {
     'dry_run': os.environ.get('DRY_RUN', '0') == '1',  # plan only, no arm motion (gripper still opens)
     'confirm_execution': True,                         # operator types y before any arm motion
-    'confirm_each_stage': HARDWARE_MODE == 'real',     # operator types y before every stage
+    'confirm_each_stage': HARDWARE_MODE == 'real' or os.environ.get('STAGES', '0') == '1',
 }

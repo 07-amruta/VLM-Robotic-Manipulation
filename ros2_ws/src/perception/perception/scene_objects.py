@@ -13,10 +13,13 @@ cv2.setNumThreads(1)
 from cv_bridge import CvBridge
 from perception_msgs.msg import InstanceMaskArray, SceneObject, SceneObjectArray
 from perception.shape import shape_label
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
+from std_msgs.msg import String
 from sensor_msgs.msg import CameraInfo, Image
 from tf2_ros import Buffer, TransformException, TransformListener
 
+from perception.projection import clean_depth, deproject, depth_to_metres, transform_points
+from perception.self_filter import link_boxes, self_keep_mask
 from perception.mask_to_cloud import object_clouds, to_pointcloud2
 from perception.projection import clean_depth, deproject, depth_to_metres
 from perception.ros_utils import ConfiguredNode, lookup_matrix, run_node
@@ -41,9 +44,18 @@ class SceneObjects(ConfiguredNode):
         self.create_subscription(CameraInfo, self.param('camera_info_topic'), self.on_info, qos_profile_sensor_data)
         self.create_subscription(InstanceMaskArray, self.param('masks_topic'), self.on_masks, 5)
         self.pub = self.create_publisher(SceneObjectArray, 'scene_objects', 5)
+        self.boxes = None
+        if self.param('self_filter'):
+            self.create_subscription(
+                String, '/robot_description', self.on_description,
+                QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
 
     def on_info(self, msg):
         self.info = msg
+
+    def on_description(self, msg):
+        self.boxes = link_boxes(msg.data)
+        self.get_logger().info(f'self-filter: {len(self.boxes)} link boxes')
 
     def on_masks(self, array):
         now = time.monotonic()
@@ -63,6 +75,18 @@ class SceneObjects(ConfiguredNode):
         depth = clean_depth(depth_to_metres(msg.data, msg.encoding, msg.height, msg.width),
                             self.param('depth_min'), self.param('depth_max'), self.param('mask_edge_tol'))
         points, _ = deproject(depth, np.array(self.info.k).reshape(3, 3))
+        if self.param('self_filter'):
+            if self.boxes is None:
+                return
+
+            def link_to_target(name):
+                try:
+                    return lookup_matrix(self.tf_buffer, target_frame, name)
+                except TransformException:
+                    return None
+            keep = self_keep_mask(transform_points(points, to_target), self.boxes,
+                                  link_to_target, self.param('self_filter_margin'))
+            points = points[keep]
         instances = [(i.track_id, i.class_name, i.score, self.bridge.imgmsg_to_cv2(i.mask, 'mono8') > 0)
                      for i in array.instances]
         found = object_clouds(

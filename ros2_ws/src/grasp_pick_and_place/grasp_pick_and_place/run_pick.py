@@ -243,7 +243,8 @@ def check_hold(robot, initial_z, label):
             dist = float(np.linalg.norm(pts[:, :2].mean(axis=0) - ref))
             same_class += 1
             nearest = dist if nearest is None else min(nearest, dist)
-            if np.ptp(pts, axis=0).max() > 2.0 * float(np.max(robot.object_size)):
+            if (np.ptp(pts, axis=0).max() > 2.0 * float(np.max(robot.object_size))
+                    or np.ptp(pts[:, 2]) > 1.5 * float(robot.object_size[2])):
                 oversize += 1  # mask spilled onto background/arm, not an object cloud
                 continue
             top = float(pts[:, 2].mean()) if top is None else max(top, float(pts[:, 2].mean()))
@@ -355,6 +356,10 @@ def execute_pick(robot, plan):
     robot.get_logger().info(f'TEMP pre-grasp deviation {deviation:.4f} rad')
     robot.stage = 'approach'
     robot.line_move(goals['grasp'], 'Approach', watch)
+    robot.line_move(goals['grasp'], 'Approach', watch)
+    robot.spin_for(robot.get_parameter('close_settle').value)  # let the arm settle before Close
+
+    robot.set_contact_allowed(True)
 
     robot.set_contact_allowed(True)
     confirm_stage('Close gripper')

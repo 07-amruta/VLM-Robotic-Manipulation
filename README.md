@@ -189,9 +189,9 @@ timeout 10 ros2 topic hz /scene_objects --window 5
 * Spawn objects
 
 ```bash
-ls /tmp/obs_box.sdf /tmp/obs_cyl.sdf
-spawn /tmp/obs_box.sdf; spawn /tmp/obs_cyl.sdf
-scene_table
+D=$WS/src/robot_bringup/worlds; ls $D/obs_box.sdf $D/obs_cyl.sdf
+spawn $D/obs_box.sdf; spawn $D/obs_cyl.sdf; scene_table
+ign topic -e -n 1 -t $POSE_T | grep -E 'name: "(test_mug|obs_box|obs_cyl)"'
 ```
 
 * For Real UR10 arm Driver Launch in host
