@@ -213,10 +213,6 @@ def confirm_stage(label):
             f'{label}: y to run, anything else aborts ').strip().lower() != 'y':
         raise RuntimeError(f'{label} declined')
 
-def log_fingers(robot, label):
-    robot.spin_for(0.3)
-    robot.get_logger().info(f'TEMP fingers {label} {np.round(robot.finger_positions, 3).tolist()}')
-
 def check_hold(robot, initial_z, label):
     """True: a target-class instance has risen enough, seen anywhere. None: nothing seen risen
     or near its capture position (unverified). Raises HoldFailed if seen near it but not risen.
@@ -350,28 +346,18 @@ def execute_pick(robot, plan):
     confirm_stage('Approach')
     robot.get_logger().info('Approach')
     robot.spin_for(0.3)
-    traj = plan['pre_trajectory'].joint_trajectory
-    planned = dict(zip(traj.joint_names, traj.points[-1].positions))
-    deviation = max(abs(planned[n] - q) for n, q in zip(ARM_JOINTS, robot.joint_positions))
-    robot.get_logger().info(f'TEMP pre-grasp deviation {deviation:.4f} rad')
     robot.stage = 'approach'
     robot.line_move(goals['grasp'], 'Approach', watch)
-    robot.line_move(goals['grasp'], 'Approach', watch)
-    robot.spin_for(robot.get_parameter('close_settle').value)  # let the arm settle before Close
-
-    robot.set_contact_allowed(True)
 
     robot.set_contact_allowed(True)
     confirm_stage('Close gripper')
     robot.get_logger().info('Close gripper')
     if not robot.close_gripper():
         raise CloseFailed('Close gripper failed')
-    log_fingers(robot, 'after close')
 
     confirm_stage('Lift')
     robot.get_logger().info('Lift')
     robot.line_move(goals['lift'], 'Lift')
-    log_fingers(robot, 'after lift')
     lifted = check_hold(robot, initial_z, 'Lift')
 
     confirm_stage('Up')
@@ -381,7 +367,6 @@ def execute_pick(robot, plan):
         list(robot.joint_positions), robot.get_parameter('up_joints').value)
     if up is None or not robot.execute_trajectory(up):
         raise RuntimeError('Up move failed')
-    log_fingers(robot, 'after up')
     after_up = check_hold(robot, initial_z, 'Up')
     return lifted, after_up
 
@@ -436,13 +421,6 @@ def pick(robot, placed, proposal_count):
         robot.get_logger().info(
             f'Proposal {label}: closing centre {offset:.2f} of the half-diagonal from the '
             f'centroid, {width:.3f} m free across, backed off {retreat:.3f} m')
-        c = grasp[:3, 3] + grasp[:3, :3] @ robot.hand_centre
-        robot.get_logger().info(f'TEMP closing centre {np.round(c, 3).tolist()} obj centre {np.round(robot.object_centre, 3).tolist()} size {np.round(robot.object_size, 3).tolist()} approach {np.round(grasp[:3, 0], 2).tolist()}')
-        ax = grasp[:3, :3] @ robot.hand_axis
-        lat = np.cross(grasp[:3, 0], ax)
-        d = c - robot.grasp_centre
-        h = grasp[:2, 0] / (np.linalg.norm(grasp[:2, 0]) or 1.0)
-        robot.get_logger().info(f'TEMP offset along closing {d @ ax:.3f} perp {d[:2] @ h:.4f}')
         plan = robot.plan_pick(grasp)
         if plan is None:
             continue

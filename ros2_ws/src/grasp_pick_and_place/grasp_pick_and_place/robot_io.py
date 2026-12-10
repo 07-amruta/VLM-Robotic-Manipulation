@@ -39,6 +39,7 @@ class RobotIO(Node):
         self.obstacles = None      # list of Nx3 clouds; None = not received yet
         self.obstacle_ids = []
         self.support_planes = None  # list of z; None = not received yet, [] = use SCENE
+        self.support_extents = []  # (x_min, x_max, y_min, y_max) per support plane, same order        
         self.live_objects = None   # (monotonic time, SceneObjectArray) latest /scene_objects
         self.target_missed = 0     # consecutive /scene_objects_named messages without the target at its capture position
         self.target_msg = None     # receipt time of the last message counted
@@ -113,6 +114,7 @@ class RobotIO(Node):
 
     def on_support_planes(self, msg):
         self.support_planes = list(msg.z)
+        self.support_extents = list(zip(msg.x_min, msg.x_max, msg.y_min, msg.y_max))
 
     def on_live_objects(self, msg):
         self.live_objects = (time.monotonic(), msg)

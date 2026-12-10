@@ -155,6 +155,8 @@ class SceneSnapshot(Node):
             age = (self.get_clock().now() - self.planes_time).nanoseconds / 1e9
             if age <= self.get_parameter('objects_max_age').value:
                 out.z = self.planes_msg.z
+                out.x_min, out.x_max = self.planes_msg.x_min, self.planes_msg.x_max
+                out.y_min, out.y_max = self.planes_msg.y_min, self.planes_msg.y_max
         out.header.stamp = stamp
         self.planes_pub.publish(out)
         self.get_logger().info(f'planes: {list(out.z)}')
@@ -210,8 +212,6 @@ class SceneSnapshot(Node):
                 target = np.frombuffer(chosen.cloud.data, np.float32).reshape(-1, 3)
                 margin = self.get_parameter('obstacle_dedup_margin').value
                 lo, hi = target.min(0) - margin, target.max(0) + margin
-                lo, hi = target.min(0) - margin, target.max(0) + margin
-                self.get_logger().info(f'TEMP clusters {[(np.round(np.frombuffer(o.cloud.data, np.float32).reshape(-1,3).mean(0),3).tolist(), o.cloud.width) for o in self.obstacles_msg.objects]} bbox {np.round(lo,3).tolist()} {np.round(hi,3).tolist()}')
                 for o in self.obstacles_msg.objects:
                     pts = np.frombuffer(o.cloud.data, np.float32).reshape(-1, 3)
                     inside = np.all((pts >= lo) & (pts <= hi), axis=1).mean()

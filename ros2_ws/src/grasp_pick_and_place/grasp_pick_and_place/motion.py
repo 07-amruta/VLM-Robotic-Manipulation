@@ -132,10 +132,6 @@ class MotionMixin:
         if (response.error_code.val != MOVEIT_SUCCESS
                 or fraction < self.get_parameter('min_path_fraction').value):
             self.get_logger().warn(f'Straight-line path only {fraction:.0%} feasible, error {response.error_code.val}, target z {target[2, 3]:.3f}')
-            goal = self.solve_ik(target, start_joints, avoid_collisions=False)
-            check = self.validity_at(goal if goal is not None else start_joints)
-            pairs = [(c.contact_body_1, c.contact_body_2, round(c.depth, 4)) for c in check.contacts]
-            self.get_logger().info(f'TEMP goal valid {check.valid}, ik {goal is not None}, contacts {pairs}')
             return None
 
         trajectory = response.solution

@@ -57,7 +57,9 @@ def peel_support_planes(points, tol, margin, iters, min_area, max_planes, max_ti
         inliers = current[np.abs(dist) < tol]
         if plane_area(inliers[:, :2], rng) < min_area:
             break
-        planes.append({'normal': n, 'offset': d, 'z': float(inliers[:, 2].mean())})
+        planes.append({'normal': n, 'offset': d, 'z': float(inliers[:, 2].mean()),
+                       'x': (float(inliers[:, 0].min()), float(inliers[:, 0].max())),
+                       'y': (float(inliers[:, 1].min()), float(inliers[:, 1].max()))})
         remaining[idx[(dist > -tol) & (dist < margin)]] = False
     return planes, remaining
 

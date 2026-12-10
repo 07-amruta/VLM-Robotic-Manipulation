@@ -99,7 +99,7 @@ class GraspPlannerMixin:
                         first.setdefault(other.split('_link')[0], round(float(q), 2))
                     if reach is None:
                         reach = q
-        self.get_logger().info(f'TEMP first contact per finger {first}')
+
         if reach is None:
             self.get_logger().info('closed-hand check: fingers never reach the object model')
             return True
@@ -139,8 +139,8 @@ class GraspPlannerMixin:
         def displaced(along, back):
             moved = grasp.copy()
             moved[:3, 3] += closing * along - approach * back
-            if side is not None:  # backing off a tilted approach also moves the hand sideways
-                moved[:3, 3] += side * (back * (approach @ side))
+            # if side is not None:  # backing off a tilted approach also moves the hand sideways
+            #     moved[:3, 3] += side * (back * (approach @ side))
             return moved
         
         retreats = np.arange(0.0, self.extent_along(approach) + 1e-9,
@@ -165,8 +165,6 @@ class GraspPlannerMixin:
                 low, high = offsets[run[0]], offsets[run[1]]
                 margin = min(2.0 * step, (high - low) / 2.0)
                 slide = float(np.clip(0.0, low + margin, high - margin))
-                self.get_logger().info(
-                    f'TEMP run low {low:.3f} high {high:.3f} slide {slide:.3f} retreat {retreat:.3f}')
                 moved = displaced(slide, retreat)
                 return moved, (run[1] - run[0] + 1) * step, retreat
         self.get_logger().info(f'hand search: touched at highest retreat: {sorted(touched)}')
@@ -248,6 +246,8 @@ class GraspPlannerMixin:
         centre = pose[:3, 3] + pose[:3, :3] @ self.hand_centre
         offset = float(np.linalg.norm(centre - self.grasp_centre)
                        / (0.5 * np.linalg.norm(self.grasp_size)))
+        err = pose[:3, :3].T @ (self.grasp_centre - centre)  # hand frame: x depth, y closing, z spread
+        self.get_logger().info(f'TEMP hand-frame centroid err {np.round(err, 3).tolist()} offset {offset:.2f}')
         return pose, width, retreat, offset
 
     def plan_pick(self, grasp):

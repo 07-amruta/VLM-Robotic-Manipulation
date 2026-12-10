@@ -115,7 +115,12 @@ class GeometricSegmenter(ConfiguredNode):
             planes_msg = SupportPlaneArray()
             planes_msg.header.stamp = msg.header.stamp
             planes_msg.header.frame_id = self.param('target_frame')
-            planes_msg.z = sorted(float(p['z']) for p in planes)
+            ordered = sorted(planes, key=lambda p: p['z'])
+            planes_msg.z = [float(p['z']) for p in ordered]
+            planes_msg.x_min = [p['x'][0] for p in ordered]
+            planes_msg.x_max = [p['x'][1] for p in ordered]
+            planes_msg.y_min = [p['y'][0] for p in ordered]
+            planes_msg.y_max = [p['y'][1] for p in ordered]
             self.planes_pub.publish(planes_msg)
             
             rest, rest_pixels = points[remaining], pixels[remaining]
