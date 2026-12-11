@@ -131,6 +131,7 @@ SEARCH = {
     'search_reach': 0.04,
     'retreat_step': 0.02,
     'min_free_width': 0.005,
+    'min_tip_depth': 0.0,   # m, pair fingertip origin must be at least this far below the object top
 }
 
 GRIPPER_REAL = {

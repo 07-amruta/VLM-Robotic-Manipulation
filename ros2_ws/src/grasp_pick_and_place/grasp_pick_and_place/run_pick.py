@@ -387,11 +387,11 @@ def recover(robot, plan, err):
     """Open the hand and move clear so the scene can be re-captured."""
     log = robot.get_logger()
     log.warn(f'{err}: opening, clearing, re-capturing')
+
     confirm_stage('Recovery')
     if not robot.ensure_open():  # contact with the object is still allowed from the close
         raise RuntimeError('Recovery: could not open the gripper')
-    if isinstance(err, HoldFailed):
-        return  # at the lift pose with the hand open, above the object: re-capture from here
+
     if isinstance(err, CloseFailed) or (isinstance(err, TargetMoved) and robot.stage == 'approach'):
         try:
             robot.line_move(plan['goals']['pre'], 'Retreat')
@@ -421,6 +421,11 @@ def pick(robot, placed, proposal_count):
         robot.get_logger().info(
             f'Proposal {label}: closing centre {offset:.2f} of the half-diagonal from the '
             f'centroid, {width:.3f} m free across, backed off {retreat:.3f} m')
+        centre = grasp[:3, 3] + grasp[:3, :3] @ robot.hand_centre
+        robot.get_logger().info(f'TEMP closing centre {np.round(centre, 3).tolist()} grasp_centre {np.round(robot.grasp_centre, 3).tolist()}')
+        tip = grasp[:3, 3] + grasp[:3, :3] @ robot.hand_pair
+        top = robot.object_centre[2] + robot.object_size[2] / 2.0
+        robot.get_logger().info(f'TEMP pair below top {top - tip[2]:.3f}')
         plan = robot.plan_pick(grasp)
         if plan is None:
             continue
@@ -442,6 +447,26 @@ def pick(robot, placed, proposal_count):
     summary = ', '.join(f'{n}x {reason}' for reason, n in robot.rejections.most_common())
     raise RuntimeError(f'No hand pose gave a feasible pick ({summary})')
 
+def capture_checked(robot, first):
+    """Capture, re-capturing (up to 3x) while the cloud is much smaller or larger than the first
+    capture's (arm occluding or merged into the target). Returns (points, max extent) of the first."""
+    for i in range(3):
+        if i or first is not None:
+            reset_inputs(robot)
+        capture_scene(robot)
+        spin_until(robot, lambda: robot.scene_points is not None, 5.0)
+        pts = robot.scene_points
+        if pts is None:
+            continue
+        ext = float(np.ptp(pts, axis=0).max())
+        if first is None:
+            return len(pts), ext
+        if len(pts) >= 0.8 * first[0] and ext <= 1.5 * first[1]:
+            return first
+        robot.get_logger().warn(
+            f'Recapture unreliable: {len(pts)} pts, extent {ext:.3f} vs first {first[0]} / {first[1]:.3f}')
+        robot.spin_for(2.0)
+    raise RuntimeError('Recapture unreliable: cloud does not match the first capture')
 
 # ---------- entry point ----------
 
@@ -456,11 +481,12 @@ def main():
         background = [start(name, params) for name, params in nodes.items()]
 
         robot = PickExecutor()
+        first = None
         for attempt in range(1, MAX_ATTEMPTS + 1):
             robot.get_logger().info(f'Pick attempt {attempt}/{MAX_ATTEMPTS}')
             if attempt > 1:
                 reset_inputs(robot)
-            capture_scene(robot)
+            first = capture_checked(robot, first)
             prepare(robot)
             try:
                 placed, proposal_count = place_all(robot)

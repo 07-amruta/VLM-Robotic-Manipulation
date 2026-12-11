@@ -243,6 +243,10 @@ class GraspPlannerMixin:
         if found is None:
             return self.reject('no contact-free hand position around the object')
         pose, width, retreat = found
+        tip = pose[:3, 3] + pose[:3, :3] @ self.hand_pair
+        top = self.object_centre[2] + self.object_size[2] / 2.0
+        if top - tip[2] < self.get_parameter('min_tip_depth').value:
+            return self.reject('fingertips above the object top')
         centre = pose[:3, 3] + pose[:3, :3] @ self.hand_centre
         offset = float(np.linalg.norm(centre - self.grasp_centre)
                        / (0.5 * np.linalg.norm(self.grasp_size)))
