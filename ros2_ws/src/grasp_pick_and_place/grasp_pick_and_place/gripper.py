@@ -101,8 +101,8 @@ class GripperMixin:
         depth = self.get_parameter('hand_centre_depth').value
         if not np.isnan(depth):
             centre[0] = depth
-        if HARDWARE_MODE == 'real':
-            centre[1] += 0.0385  # temporary test: restore pre-URDF closing centre
+        # if HARDWARE_MODE == 'real':
+        #     centre[1] += 0.0385  # temporary test: restore pre-URDF closing centre
         gap = float(np.linalg.norm(direction))
         self.hand_gap = gap
         self.get_logger().info(

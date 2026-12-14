@@ -114,8 +114,8 @@ def generate_launch_description():
     camera_tf = Node(
         package="tf2_ros",
         executable="static_transform_publisher",
-        arguments=["0.77085", "1.45169", "0.83034", "-0.367965", "-0.076585", "0.881736",
-                   "-0.285093", "base_link", "camera_link"],
+        arguments=["0.01909", "1.77367", "1.00974", "-0.321552", "-0.347558", "0.624746",
+                   "-0.620886", "base_link", "camera_link"],
     )
 
     return LaunchDescription([

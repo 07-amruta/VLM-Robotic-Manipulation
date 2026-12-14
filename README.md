@@ -164,6 +164,19 @@ ros2 launch robot_bringup bringup.launch.py object:=cube
 ros2 launch ur10_gripper_moveit_config moveit_real.launch.py
 ```
 
+* Enviourment for Hardware
+
+```bash
+unset CYCLONEDDS_URI; 
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp; 
+export ROS_LOCALHOST_ONLY=1
+```
+
+```bash
+unset ROS_LOCALHOST_ONLY; export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+export CYCLONEDDS_URI='<CycloneDDS><Domain><General><Interfaces><NetworkInterface name="lo" multicast="false"/></Interfaces><AllowMulticast>false</AllowMulticast></General><Discovery><ParticipantIndex>auto</ParticipantIndex><MaxAutoParticipantIndex>120</MaxAutoParticipantIndex><Peers><Peer address="localhost"/></Peers></Discovery></Domain></CycloneDDS>'
+```
+
 * Source in every terminal
 
 ```bash

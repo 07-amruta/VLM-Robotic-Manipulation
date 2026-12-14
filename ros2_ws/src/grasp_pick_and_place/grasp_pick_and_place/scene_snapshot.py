@@ -83,7 +83,9 @@ class SceneSnapshot(Node):
         self.declare_parameter('objects_max_age', 1.0)  # s; stale arrays are rejected
         self.declare_parameter('obstacles_topic', '')  # '' = obstacles off
         self.declare_parameter('obstacle_dedup_margin', 0.02)  # m
+        self.declare_parameter('obstacle_radius', 0.0)  # m, xy from target; 0 = keep all
         self.declare_parameter('planes_topic', '')  # '' = planes off
+        self.declare_parameter('obstacles_max_age', 1.0)  # s
         self.obstacles_msg = None
         self.obstacles_time = None
         self.objects_msg = None
@@ -208,14 +210,20 @@ class SceneSnapshot(Node):
         out.header.frame_id = chosen.cloud.header.frame_id
         if self.obstacles_msg is not None:
             age = (self.get_clock().now() - self.obstacles_time).nanoseconds / 1e9
-            if age <= self.get_parameter('objects_max_age').value:
+            max_age = self.get_parameter('obstacles_max_age').value
+            if age > max_age:
+                self.get_logger().warn(f'obstacle clusters stale: {age:.1f} s old')
+            if age <= max_age:
                 target = np.frombuffer(chosen.cloud.data, np.float32).reshape(-1, 3)
                 margin = self.get_parameter('obstacle_dedup_margin').value
                 lo, hi = target.min(0) - margin, target.max(0) + margin
+                radius = self.get_parameter('obstacle_radius').value
+                centre = target[:, :2].mean(0)
                 for o in self.obstacles_msg.objects:
                     pts = np.frombuffer(o.cloud.data, np.float32).reshape(-1, 3)
                     inside = np.all((pts >= lo) & (pts <= hi), axis=1).mean()
-                    if inside < 0.5:
+                    near = radius <= 0 or np.linalg.norm(pts[:, :2].mean(0) - centre) <= radius
+                    if inside < 0.5 and near:
                         out.objects.append(o)
         out.header.stamp = self.get_clock().now().to_msg()
         self.obstacles_pub.publish(out)

@@ -4,8 +4,8 @@ from scipy.spatial.transform import Rotation
 CUBE_H = 0.08        # object top face above the box top, m (caliper)
 OBJ_R = 0.11         # half the longest footprint dimension plus margin, m
 TABLE_Z = 0.07
-TOUCH = {'A': (-0.1415, 0.9669), 'B': (0.2248, 0.9253), 'C': (0.0373, 1.1536)}
-THR = 0.005
+TOUCH = {'A': (-0.1484, 0.8841), 'B': (0.2043, 0.8640), 'C': (0.0082, 1.0766)}
+THR = 0.012
 rng = np.random.default_rng(0)
 
 
@@ -20,7 +20,7 @@ def fit_plane(p, iters=500):
         inl = np.abs((s - a[0]) @ n) < THR
         if best is None or inl.sum() > best.sum(): best = inl
     q = s[best]; c = q.mean(0)
-    n = np.linalg.svd(q - c)[2][-1]
+    n = np.linalg.svd(q - c, full_matrices=False)[2][-1]
     return (-n if n @ c > 0 else n), c            # normal faces the camera
 
 

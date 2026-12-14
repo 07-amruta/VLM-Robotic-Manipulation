@@ -202,8 +202,7 @@ def place_all(robot):
             log.info(f'[{label}] placed offset={result[3]:.2f} az={az:.2f}')
             placed.append((result[3], rank, *result[:3]))
             
-    placed.sort(key=lambda item: item[0])  # stable: GraspNet order breaks ties
-    robot.get_logger().info(f'{len(placed)} of {len(tried)} hand poses fit around the object')
+    placed.sort(key=lambda item: (round(item[0], 2), -item[3]))  # ties: wider free width first; then GraspNet order    robot.get_logger().info(f'{len(placed)} of {len(tried)} hand poses fit around the object')
     return placed, len(proposals)
 
 

@@ -85,7 +85,7 @@ SCENES = {
         'floor_top' : float('nan'),
     },
     'real': {
-        'support_centre': [-0.059, 1.086],
+        'support_centre': [0.030, 0.985],
         'support_size': [0.67, 0.46],
         'support_top': 0.07,
         'object_margin': 0.004,
@@ -159,7 +159,12 @@ if os.environ.get('USE_OBJECTS', '0') == '1':  # per-object clouds from `percept
     if os.environ.get('TARGET_CLASS'):
         CAMERA['target_class'] = os.environ['TARGET_CLASS']
 
-TARGET = {'target_class': '', 'target_point': [0.0, 0.0, 0.0], 'target_radius': 0.0}
+TARGET = {'target_class': '', 
+          'target_point': [0.03, 0.985, 0.11], 
+          'obstacle_radius': 0.0 if HARDWARE_MODE == 'sim' else 0.25, 
+          'target_radius': 0.0,
+          'obstacles_max_age': 1.0 if HARDWARE_MODE == 'sim' else 5.0,
+}
 
 SAFETY = {
     'dry_run': os.environ.get('DRY_RUN', '0') == '1',  # plan only, no arm motion (gripper still opens)
