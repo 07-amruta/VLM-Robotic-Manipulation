@@ -86,6 +86,7 @@ class SceneSnapshot(Node):
         self.declare_parameter('obstacle_radius', 0.0)  # m, xy from target; 0 = keep all
         self.declare_parameter('planes_topic', '')  # '' = planes off
         self.declare_parameter('obstacles_max_age', 1.0)  # s
+        self.declare_parameter('planes_max_age', 1.0)  # s
         self.obstacles_msg = None
         self.obstacles_time = None
         self.objects_msg = None
@@ -155,7 +156,10 @@ class SceneSnapshot(Node):
         out.header.frame_id = frame_id
         if self.planes_msg is not None:
             age = (self.get_clock().now() - self.planes_time).nanoseconds / 1e9
-            if age <= self.get_parameter('objects_max_age').value:
+            max_age = self.get_parameter('planes_max_age').value
+            if age > max_age:
+                self.get_logger().warn(f'support planes stale: {age:.1f} s old')
+            if age <= max_age:
                 out.z = self.planes_msg.z
                 out.x_min, out.x_max = self.planes_msg.x_min, self.planes_msg.x_max
                 out.y_min, out.y_max = self.planes_msg.y_min, self.planes_msg.y_max
@@ -197,6 +201,20 @@ class SceneSnapshot(Node):
             chosen = min(candidates, key=distance)
         else:
             chosen = max(candidates, key=lambda o: o.cloud.width)
+        pts = np.frombuffer(chosen.cloud.data, np.float32).reshape(-1, 3)
+        pts = largest_cluster(pts, self.get_parameter('cluster_radius').value)
+        chosen.cloud.data = pts.astype(np.float32).tobytes()
+        chosen.cloud.width = pts.shape[0]
+        chosen.cloud.row_step = 12 * pts.shape[0]
+        if self.planes_msg is not None and len(self.planes_msg.z):
+            below = [z for z in self.planes_msg.z if z < np.median(pts[:, 2])]
+            if below:
+                keep = pts[:, 2] > max(below) + self.get_parameter('plane_margin').value
+                if keep.sum() >= 3:
+                    pts = pts[keep]
+                    chosen.cloud.data = pts.tobytes()
+                    chosen.cloud.width = pts.shape[0]
+                    chosen.cloud.row_step = 12 * pts.shape[0]
         self.publish_obstacles(chosen)
         self.publish_planes(chosen.cloud.header.frame_id, chosen.cloud.header.stamp)
         self.points_pub.publish(chosen.cloud)
@@ -219,11 +237,14 @@ class SceneSnapshot(Node):
                 lo, hi = target.min(0) - margin, target.max(0) + margin
                 radius = self.get_parameter('obstacle_radius').value
                 centre = target[:, :2].mean(0)
+                below = [z for z in self.planes_msg.z if z < np.median(target[:, 2])] if self.planes_msg is not None else []
+                support = max(below) if below else None
                 for o in self.obstacles_msg.objects:
                     pts = np.frombuffer(o.cloud.data, np.float32).reshape(-1, 3)
                     inside = np.all((pts >= lo) & (pts <= hi), axis=1).mean()
                     near = radius <= 0 or np.linalg.norm(pts[:, :2].mean(0) - centre) <= radius
-                    if inside < 0.5 and near:
+                    stands = support is None or pts[:, 2].max() > support + margin
+                    if inside < 0.5 and near and stands:
                         out.objects.append(o)
         out.header.stamp = self.get_clock().now().to_msg()
         self.obstacles_pub.publish(out)

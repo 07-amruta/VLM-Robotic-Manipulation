@@ -68,6 +68,9 @@ GRIPPER = {
     'hand_opposing_frame': 'gripper_finger_middle_link_3',
     'hand_palm_frame': 'gripper_palm',
     'hand_centre_depth': 0.0 if HARDWARE_MODE == 'sim' else 0.10,
+    'hand_open_width': float('inf') if HARDWARE_MODE == 'sim' else 0.17,  # m, measured open width of the real hand
+    'hand_tip_extent': 0.038,   # m, link_3 mesh extent beyond its origin (STL bounds)
+    'hand_tip_yaw': 0.52,       # rad, mesh yaw in the link frame (xacro collision origin)
 }
 
 PROPOSER = {
@@ -132,6 +135,7 @@ SEARCH = {
     'retreat_step': 0.02,
     'min_free_width': 0.005,
     'min_tip_depth': 0.0,   # m, pair fingertip origin must be at least this far below the object top
+    'min_pair_clearance': 0.015,  # m, preferred: pair origin at least this far above the object top (provisional, n=4)
 }
 
 GRIPPER_REAL = {
@@ -163,6 +167,7 @@ TARGET = {'target_class': '',
           'target_point': [0.03, 0.985, 0.11], 
           'obstacle_radius': 0.0 if HARDWARE_MODE == 'sim' else 0.25, 
           'target_radius': 0.0,
+          'planes_max_age': 1.0 if HARDWARE_MODE == 'sim' else 5.0,
           'obstacles_max_age': 1.0 if HARDWARE_MODE == 'sim' else 5.0,
 }
 

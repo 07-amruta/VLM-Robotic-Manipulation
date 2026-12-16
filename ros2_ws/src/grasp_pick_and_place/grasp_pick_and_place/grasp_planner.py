@@ -28,7 +28,7 @@ class GraspPlannerMixin:
             if length < 1e-3:  # face normal parallel to the approach: no closing direction here
                 continue
             target /= length
-            if self.extent_along(target) > self.hand_gap:  # object too wide to straddle
+            if self.extent_along(target) > min(self.hand_gap, self.get_parameter('hand_open_width').value):  # object too wide to straddle
                 continue
             turns.append(np.arctan2(approach @ np.cross(closing, target), closing @ target))
 
@@ -246,6 +246,9 @@ class GraspPlannerMixin:
         tip_local = np.array([max(self.hand_pair[0], self.hand_centre[0]), *self.hand_pair[1:]])
         tip = pose[:3, 3] + pose[:3, :3] @ tip_local
         top = self.object_centre[2] + self.object_size[2] / 2.0
+        tips = [pose[:3, 3] + pose[:3, :3] @ t for t in self.hand_tips]
+        self.get_logger().info(
+            'TEMP tip below top (f1,f2,mid) ' + str([round(float(top - t[2]), 3) for t in tips]))
         if top - tip[2] < self.get_parameter('min_tip_depth').value:
             return self.reject('fingertips above the object top')
         centre = pose[:3, 3] + pose[:3, :3] @ self.hand_centre

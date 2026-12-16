@@ -202,7 +202,15 @@ def place_all(robot):
             log.info(f'[{label}] placed offset={result[3]:.2f} az={az:.2f}')
             placed.append((result[3], rank, *result[:3]))
             
-    placed.sort(key=lambda item: (round(item[0], 2), -item[3]))  # ties: wider free width first; then GraspNet order    robot.get_logger().info(f'{len(placed)} of {len(tried)} hand poses fit around the object')
+    top = robot.object_centre[2] + robot.object_size[2] / 2.0
+    need = robot.get_parameter('min_pair_clearance').value
+
+    def shallow(item):  # pair origin not far enough above the object top
+        pair = item[2][:3, 3] + item[2][:3, :3] @ robot.hand_pair
+        return top - pair[2] > -need
+
+    placed.sort(key=lambda item: (shallow(item), round(item[0], 2), -item[3]))
+    log.info(f'{len(placed)} of {len(tried)} hand poses fit around the object')
     return placed, len(proposals)
 
 
@@ -425,6 +433,10 @@ def pick(robot, placed, proposal_count):
         tip = grasp[:3, 3] + grasp[:3, :3] @ robot.hand_pair
         top = robot.object_centre[2] + robot.object_size[2] / 2.0
         robot.get_logger().info(f'TEMP pair below top {top - tip[2]:.3f}')
+        tips = [grasp[:3, 3] + grasp[:3, :3] @ t for t in robot.hand_tips]
+        robot.get_logger().info(
+            'TEMP tips below top (f1,f2,mid) ' + str([round(float(top - t[2]), 3) for t in tips]))
+        robot.get_logger().info(f'TEMP straddled width {robot.extent_along(grasp[:3, :3] @ robot.hand_axis):.3f}')
         plan = robot.plan_pick(grasp)
         if plan is None:
             continue

@@ -96,6 +96,19 @@ class GripperMixin:
                        axis=0)
         opposing = position(self.get_parameter('hand_opposing_frame').value)
         centre = (pair + opposing) / 2.0
+        self.hand_opposing = opposing
+        yaw = self.get_parameter('hand_tip_yaw').value
+        axis = np.array([np.cos(yaw), np.sin(yaw), 0.0])
+        extent = self.get_parameter('hand_tip_extent').value
+
+        def tip(frame):
+            m = lookup_matrix(self.tf_buffer, tcp, frame)
+            return m[:3, 3] + m[:3, :3] @ axis * extent
+
+        frames = [*self.get_parameter('hand_pair_frames').value,
+                  self.get_parameter('hand_opposing_frame').value]
+        self.hand_tips = [tip(f) for f in frames]  # finger_1, finger_2, middle
+        
         direction = pair - opposing
         direction[0] = 0.0  # x is the approach axis of the grasp frame
         depth = self.get_parameter('hand_centre_depth').value
